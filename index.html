@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1a305f">
+<meta name="theme-color" content="#0f3d2c">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <title>Expenses Tracker</title>
@@ -11,23 +11,27 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
-  html, body { margin: 0; height: 100%; background: #0b162d; overflow: hidden; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+  html, body { margin: 0; height: 100%; background: #051a13; overflow: hidden; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
   iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #f6f7fb; }
-  #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: #e2e8f0; background: #0b162d; transition: opacity .3s; z-index: 2; padding: 24px; text-align: center; }
-  #splash img { width: 88px; height: 88px; }
+  #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: #d6f2e3; background: radial-gradient(800px 500px at 80% 0%, rgba(52,211,153,.35), transparent 60%), linear-gradient(160deg, #051a13 0%, #0f3d2c 55%, #14523a 100%); transition: opacity .4s; z-index: 2; padding: 24px; text-align: center; }
+  #splash img { width: 96px; height: 96px; border-radius: 28px; box-shadow: 0 20px 60px -10px rgba(16,185,129,.6); animation: pop .8s cubic-bezier(.2,1.4,.4,1) both, bob 2.4s ease-in-out .8s infinite; }
+  @keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+  .title { font: 800 20px system-ui, sans-serif; color: #fff; }
   #splash.hidden { opacity: 0; pointer-events: none; }
-  .spin { width: 26px; height: 26px; border: 3px solid #334155; border-top-color: #818cf8; border-radius: 50%; animation: s 0.9s linear infinite; }
+  .spin { width: 26px; height: 26px; border: 3px solid rgba(255,255,255,.15); border-top-color: #34d399; border-radius: 50%; animation: s 0.9s linear infinite; }
   @keyframes s { to { transform: rotate(360deg); } }
   #help { display: none; max-width: 320px; font-size: 14px; line-height: 1.5; color: #cbd5e1; }
   #help.show { display: block; }
   .btn { display: inline-block; margin: 6px 4px 0; padding: 10px 16px; border-radius: 12px; border: 0; font: 600 14px system-ui, sans-serif; text-decoration: none; cursor: pointer; }
-  .primary { background: #6366f1; color: #fff; }
-  .ghost { background: #1e293b; color: #e2e8f0; }
+  .primary { background: linear-gradient(135deg,#10b981,#059669); color: #fff; }
+  .ghost { background: rgba(255,255,255,.1); color: #e2e8f0; }
 </style>
 </head>
 <body>
 <div id="splash">
   <img src="icon-192.png" alt="">
+  <div class="title">Expenses Tracker</div>
   <div class="spin" id="spin"></div>
   <div id="help">
     <p>Your tracker didn't load inside the app. Usually this means Chrome isn't signed in to your Google account, or the launcher address isn't allowed yet (Script Property <b>LAUNCHER_ORIGINS</b>).</p>
@@ -42,13 +46,41 @@
   var splash = document.getElementById('splash');
   document.getElementById('open').href = EXEC_URL;
   var ready = false;
+  var GOOGLE = /(^https:\/\/script\.google\.com$)|(\.googleusercontent\.com$)/;
   // The app posts this message from inside Google's frames once your data has loaded.
   window.addEventListener('message', function (e) {
     if (e.data && e.data.type === 'expenses-tracker-ready' && /(^https:\/\/script\.google\.com$)|(\.googleusercontent\.com$)/.test(e.origin)) {
       ready = true;
       splash.classList.add('hidden');
     }
+    if (!e.data || !GOOGLE.test(e.origin)) return;
+    // Back button: keep one history step per page the app can go back, plus one for "Close?".
+    // Steps are only added right after a tap (gesture) — Chrome skips steps added without one.
+    if (e.data.type === 'et-depth' && e.data.gesture) {
+      var target = Math.max(1, Math.min(50, (e.data.n | 0) + 1));
+      if (depth < target) { while (depth < target) { depth++; history.pushState({ et: 'guard', d: depth }, ''); } }
+      else if (depth > target) { trimming = true; var k = depth - target; depth = target; history.go(-k); }
+    }
+    else if (e.data.type === 'et-exit') { leaving = true; try { window.close(); } catch (x) {} }
   });
+  // One extra history entry ("guard") so the phone's Back button comes to us instead of closing the app.
+  var leaving = false, trimming = false;
+  var depth = (history.state && history.state.et === 'guard' && history.state.d) || 0; // after a reload we're on one of our steps
+  function toApp(msg) {
+    (function walk(w) {
+      try { w.postMessage(msg, '*'); } catch (x) {}
+      try { for (var i = 0; i < w.length; i++) walk(w.frames[i]); } catch (x) {}
+    })(document.getElementById('app').contentWindow);
+  }
+  window.addEventListener('popstate', function () {
+    if (trimming) { trimming = false; return; }
+    depth = Math.max(0, depth - 1);
+    toApp({ type: 'et-back' }); // the app goes back a page, or shows "Close Expenses Tracker?" when depth is 0
+  });
+  // Laptop: closing the window asks first.
+  if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) {
+    window.addEventListener('beforeunload', function (e) { if (!leaving && ready) { e.preventDefault(); e.returnValue = ''; } });
+  }
   document.getElementById('app').src = EXEC_URL;
   setTimeout(function () {
     if (ready) return;
